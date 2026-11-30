@@ -1422,7 +1422,7 @@ function seatPlayers(S) { // online: each seat a friend's choice, or a computer 
 function newMatch() {
   let opp = setup.guestAnimal;
   const seats = setup.mode === 'online' && setup.seats ? setup.seats : null;
-  const dbl = seats ? seats.length === 4 : setup.mode === 'cpu' && setup.doubles && !setup.practice, pool = [...Array(12).keys()].filter(a => a !== setup.animal), draw = () => pool.splice(Math.floor(rng() * pool.length), 1)[0];
+  const dbl = seats ? seats.length === 4 : setup.mode === 'cpu' && setup.doubles && !setup.practice, pool = [...Array(12).keys()].filter(a => a !== setup.animal), draw = () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0]; // who you meet: by chance each match (the match's own seed would always pick the same one first)
   if (setup.mode === 'cpu') opp = draw();
   m = {
     t: 0, phase: 'serve', pt: 0, pause: 1.7, doubles: dbl, coop: !!seats && setup.kind === 'coop', recv: 1, level: setup.level, format: setup.format || 'regular', online: setup.mode !== 'cpu', court: setup.court, land: null,
@@ -2308,6 +2308,7 @@ const netCpu = () => net && (net.kind === 'coop' || (net.kind === 'versus' && hu
 function onHostData(d, g) {
   if (!net) return;
   if (d.t === 'join') { g.nick = String(d.nick || '손님').slice(0, 8); g.a = clamp(d.a | 0, 0, 11); sayRoom(); tone(880, 0.12, 'triangle', 0.25); if (net.quick && !net.quick.fillAt) net.quick.fillAt = clock.now() + 20; }
+  else if (d.t === 'unpick' && g.seat != null) { delete net.picks[g.seat]; sendReady(); }
   else if (d.t === 'pick' && g.seat != null) { net.picks[g.seat] = { a: clamp(d.animal | 0, 0, 11), gear: d.gear && typeof d.gear === 'object' ? d.gear : {}, ctrl: 'remote', nick: g.nick && g.nick !== '손님' ? g.nick : null }; sendReady(); onlineStart(); }
   else if (d.t === 'i' && g.seat != null) { net.rin[g.seat] = d; if (typeof d.rt === 'number' && m) { const l = m.t - d.rt; if (l > -0.05 && l < 1) g.lag = g.lag == null ? l : g.lag + (l - g.lag) * 0.2; } } // how far behind their screen runs
   else if (d.t === 'stay') { g.stay = true; sayRoom(); }
@@ -2317,8 +2318,8 @@ function guestLeft(g) { // a friend has gone: mid-match the computer takes over;
   if (!net) return;
   net.guests = net.guests.filter(q => q !== g);
   if (scene === 'play' || scene === 'pause' || scene === 'help' || scene === 'results') {
-    if (m && g.seat != null && m.P[g.seat]) { m.P[g.seat].ctrl = 'ai'; notify('친구가 나가서 컴퓨터가 대신해요'); }
-  } else { net.locked = false; net.kind = null; net.picks = {}; for (const q of net.guests) q.seat = null; sendAll({ t: 'relobby', n: net.guests.length, names: roomNames() }); scene = net.quick ? 'quick' : 'lobby'; }
+    if (m && g.seat != null && m.P[g.seat]) { m.P[g.seat].ctrl = 'ai'; notify(scene === 'results' ? '친구가 방을 나갔어요' : '친구가 나가서 컴퓨터가 대신해요'); } // mid-match the computer plays on; once it is over, only that they have gone
+  } else { notify('친구가 방을 나갔어요'); net.locked = false; net.kind = null; net.picks = {}; for (const q of net.guests) q.seat = null; sendAll({ t: 'relobby', n: net.guests.length, names: roomNames() }); scene = net.quick ? 'quick' : 'lobby'; }
   if (!net.guests.length && !(m && m.online && scene === 'play')) { net.status = 'waiting'; }
 }
 function onGuestData(d) {
@@ -2346,6 +2347,10 @@ function onlinePick() { // this side has chosen its animal: tell the host, and s
   net.myPick = { animal: setup.animal, gear: myGear(setup.animal) };
   if (net.role === 'guest') netSendMsg(Object.assign({ t: 'pick' }, net.myPick));
   else { net.picks[0] = { a: setup.animal, gear: net.myPick.gear, ctrl: 'human', nick: realNick() }; sendReady(); onlineStart(); }
+}
+function onlineUnpick() { // 준비 취소: not ready after all
+  net.myPick = null; tone(520, 0.06, 'sine', 0.15);
+  if (net.role === 'guest') netSendMsg({ t: 'unpick' }); else { delete net.picks[0]; sendReady(); }
 }
 function onlineStart() {
   if (!net || net.role !== 'host' || Object.keys(net.picks).length < humans()) return;
@@ -3986,7 +3991,7 @@ async function tierReport() { // the match into my tier score: against the compu
 function closeGift() { if (giftHere() && matchGift.open && clock.now() - matchGift.at >= 0.4) { matchGift.open = false; tone(660, 0.05, 'sine', 0.15); } }
 function drawGift() { // on the results: the card first (tickets, the tier score), then a badge beside 승리!/패배
   if (!giftHere()) return; const g = matchGift, T = g.tier, ti = T ? tierOf(T) : 0;
-  if (!g.open) { const x = W / 2 + textW(m.sc.winner === view % 2 ? '승리!' : '패배', 76) / 2 + 42, y = LY.titleY - 14;
+  if (!g.open) { const x = W / 2 + textW(m.sc.winner === view % 2 ? '승리!' : '패배', 76) / 2 + 42, y = LY.titleY - 14 + (scene === 'results' ? state.resDy || 0 : 0); // beside 승리!/패배, where the page has put it
     if (g.n) { ticketPic(x, y, 1.05, -0.12); rr(x + 16, y - 34, 50, 32, 16, CORAL, OUT, 2.4); text(`+${g.n}`, x + 41, y - 18, 22, '#ffffff', 'center', null, F_T); }
     else if (T) { drawTier(ti, x, y, 22); const s0 = (T.delta >= 0 ? '+' : '') + T.delta, bw = textW(s0, 20, F_T) + 22; rr(x + 14, y - 34, bw, 32, 16, T.delta >= 0 ? '#4f9a6a' : '#e2574c', OUT, 2.4); text(s0, x + 14 + bw / 2, y - 18, 20, '#ffffff', 'center', null, F_T); }
     return; }
@@ -4229,15 +4234,16 @@ function oppOf() { if (!m || !m.online || m.doubles) return null; const me = m.P
 function rivalWatch() { // once a match, at its very start: have we met before?
   if (!acct.user || !realNick()) return; const o = oppOf(); if (!o) return; const k = o + '|' + m.format;
   if (rival.key === k || m.sc.sets.length || m.sc.games[0] + m.sc.games[1] || m.sc.pts[0] + m.sc.pts[1]) return;
-  rival.key = k; rival.vs = null; rival.last = null;
+  rival.key = k; rival.vs = null; rival.last = null; rival.done = false;
   rpcAny('public_profile', { nick: o }).then(d => { if (d && d.vs && d.vs.w + d.vs.l > 0) { rival.vs = Object.assign({ opp: o, fav: favOf(d.progress || {}) }, d.vs); rival.at = clock.now(); tone(523, 0.12, 'triangle', 0.2); tone(784, 0.18, 'triangle', 0.2, 0.12); } }).catch(() => {});
 }
 function drawRivalIntro() { // 라이벌 등장: a card over the court for a few seconds, the taps go through
-  const R = rival.vs; if (!R || R.opp !== oppOf()) return; if (m.banner) { rival.at = clock.now(); return; } const age = clock.now() - rival.at; if (age > 3.2) return; // after the opening banner, not over it
+  const R = rival.vs; if (!R || R.opp !== oppOf() || rival.done) return; if (m.banner) { rival.at = clock.now(); return; } const age = clock.now() - rival.at; // after the opening banner, not over it
+  if (age > 3.2 || (ptrDown && age > 0.3) || (m.phase !== 'serve' && m.phase !== 'point')) { rival.done = true; return; } // once a rival only: gone after 3 s, at a touch, or as soon as the ball is tossed
   const a = Math.min(1, age * 5, (3.2 - age) * 3), w = 520, h = 250, x = (W - w) / 2, y = Math.round(H * 0.3) - h / 2, me = m.P[view], op = m.P.find(p => p.team !== me.team);
   ctx.save(); ctx.globalAlpha = a; rr(x, y + 6, w, h, 26, 'rgba(59,51,64,0.35)', null); rr(x, y, w, h, 26, '#fffaf0', OUT, 3);
   text('라이벌 등장!', W / 2, y + 38, 34, CORAL, 'center', OUT, F_T); ctx.lineWidth = 2.6; ctx.strokeStyle = OUT;
-  drawAnimal(me.a, x + 110, y + 150, 0.62, { front: true, t: age, accent: CORAL }); drawAnimal(op.a, x + w - 110, y + 150, 0.62, { front: true, t: age, accent: SKY });
+  drawAnimal(me.a, x + 110, y + 150, 0.62, { front: true, t: age, accent: CORAL, gear: me.gearIds }); drawAnimal(op.a, x + w - 110, y + 150, 0.62, { front: true, t: age, accent: SKY, gear: op.gearIds }); // as they are dressed
   text('VS', W / 2, y + 112, 36, INK, 'center', CREAM, F_T); fitText(pName(me), x + 110, y + 172, 18, INK, 'center', F_T, 170); fitText(R.opp, x + w - 110, y + 172, 18, INK, 'center', F_T, 170);
   rr(x + 40, y + 192, w - 80, 42, 14, '#fff3c4', '#e3a46a', 2.4); fitText(`상대 전적  ${R.w}승 ${R.l}패${streakOf(R.recent) ? ' · ' + streakOf(R.recent) : ''}`, W / 2, y + 213, 21, INK, 'center', F_T, w - 110);
   ctx.restore();
@@ -4548,7 +4554,7 @@ const scenes = {
       text(A.note, lx, sy0 - 42, 23, '#c0605a', 'left', null, F_H);
       statBars(a, lx, sy0, gearBonus(gear), 33);
       sideBtn(net ? '나가기' : '뒤로', () => { if (net) goHome(); else scene = setup.practice || FLOW3 ? 'format' : 'mode'; }); if (!net) flowDots(FLOW3 ? 1 : 2);
-      if (net) mainBtn(net.myPick ? (net.myPick.animal === state.sel ? '준비 완료!' : '이 선수로 바꾸기') : '이 선수로 결정', pickAnimal); // alone: a second tap on the chosen card goes on, no key
+      if (net) mainBtn(net.myPick ? (net.myPick.animal === state.sel ? '준비 완료!' : '이 선수로 바꾸기') : '이 선수로 결정', () => { if (net.myPick && net.myPick.animal === state.sel) onlineUnpick(); else pickAnimal(); }); // ready, and a second tap takes it back // alone: a second tap on the chosen card goes on, no key
       if (net) { const me = !!net.myPick, R = net.ready || { n: 0, need: 2 }, team = net.kind === 'single' ? '' : (net.role === 'host' ? 0 : net.seat) % 2 === 0 ? 'A팀 · ' : 'B팀 · ';
         rr(LY.m, LY.bot - 50, LY.w, 40, 20, 'rgba(59,51,64,0.85)', null);
         text(`${KINDS[net.kind] ? KINDS[net.kind].ko + ' · ' : ''}${FORMATS[setup.format].ko} · ${COURTS[setup.court].ko}  |  ${team}나 ${me ? '준비 완료' : '고르는 중'} · 준비 ${R.n}/${R.need}`, W / 2, LY.bot - 30, 18, CREAM, 'center', null, F_B); }
@@ -4803,7 +4809,7 @@ const scenes = {
         const gy = gRoom ? py - 74 : py; text(line, W / 2, gy + 130, 30, INK, 'center', null, F_T);
         if (st === 'joined' && net.names) { const K = KINDS[net.plan || 'versus']; text(`${K.ko}${net.fmt ? ' · ' + FORMATS[net.fmt].ko : ''}`, W / 2, gy + 214, 22, INK, 'center', null, F_T); if (net.plan === 'versus') drawTeams(LY.m + LY.pad, gy + 246, LY.w - LY.pad * 2, net.names, net.peer && net.peer.id, false); else drawSeats(LY.m + LY.pad, gy + 246, LY.w - LY.pad * 2, net.names, Math.max(K.cap, net.names.length), net.names.findIndex(p => p.id && net.peer && p.id === net.peer.id)); }
         if (st === 'joined') { text('방장이 경기를 시작하길 기다리는 중' + dots, W / 2, gy + 172, 23, '#7a6872', 'center', null, F_B); if (!net.names) text(`지금 방에 ${net.lobbyN || 2}명`, W / 2, py + 214, 23, '#3f9a5c', 'center', null, F_T); }
-        if (!(st === 'joined' && net.names)) { ctx.lineWidth = 2.6; ctx.strokeStyle = OUT; drawAnimal(setup.animal, W / 2, py + 440, 1.5, { front: true, t: state.t, anim: 'run', accent: CORAL }); }
+        if (!(st === 'joined' && net.names)) { ctx.lineWidth = 2.6; ctx.strokeStyle = OUT; if (net.waitA == null) net.waitA = Math.floor(Math.random() * 12); drawAnimal(net.waitA, W / 2, py + 440, 1.5, { front: true, t: state.t, anim: 'run', accent: CORAL }); } // someone from the twelve, by chance, runs while it connects
       }
       sideBtn(net && net.role === 'host' ? '방 닫기' : '뒤로', () => { netClose(); scene = 'online'; }); // back to make or join, e.g. when both made a room at once
       if (net && net.role === 'host' && net.status !== 'opening' && net.status !== 'error') mainBtn(!net.guests.length ? '친구를 기다리는 중…' : allIn() ? '경기 시작' : '친구가 고르는 중…', () => { if (allIn()) startRoom(); });
@@ -4936,11 +4942,11 @@ const scenes = {
     draw() {
       menuBegin();
       const sc = m.sc, w = sc.winner, vt = view % 2, me = w === vt, guest = net && net.role === 'guest';
-      const reg = canRank(), row = reg || (m.online && rival.last && rival.last.opp === oppOf()), dy = Math.max(0, Math.round((contentEnd() - (LY.top + 36 + SZ().result + (row ? LY.gap + 68 : 0))) / 2)); // the whole page (word, line, card, the row under it) moved down into the middle of the room it has
+      const reg = canRank(), row = reg || (m.online && rival.last && rival.last.opp === oppOf()), dy = Math.max(0, Math.round((contentEnd() - (LY.top + 36 + SZ().result + (row ? LY.gap + 68 : 0))) / 2)); state.resDy = dy; // the whole page (word, line, card, the row under it) moved down into the middle of the room it has
       text(me ? '승리!' : '패배', W / 2, LY.titleY - 10 + dy, 76, me ? CORAL : '#7f8fb5', 'center', OUT, F_T);
       const RR = rules(), fin = sc.sets[sc.sets.length - 1] || [0, 0];
       const py = LY.top + 36 + dy, pb = py + SZ().result;
-      fitText(`${RR.ko} · ${NAME(w)} 승리 · ${RR.sets > 1 && !RR.matchTb ? `세트 ${sc.won[w]} – ${sc.won[1 - w]}` : `${fin[w]} – ${fin[1 - w]}`}`, W / 2, LY.top + 8 + dy, 28, INK, 'center', F_H, LY.w - 16, CREAM);
+      fitText(`${RR.ko} · ${NAME(w)} 승리`, W / 2, LY.top + 8 + dy, 28, INK, 'center', F_H, LY.w - 16, CREAM);
       panel(LY.m, py, LY.w, pb - py);
       const bh = 400, by = py + (pb - py - bh) / 2; // the block of scores and stats, centred in the panel
       for (let r = 0; r < 2; r++) {
