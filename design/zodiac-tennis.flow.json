@@ -1,0 +1,180 @@
+{
+  "id": "zodiac-tennis-main",
+  "title": "십이지 테니스 화면 흐름",
+  "goal": "홈에서 경기를 시작해 끝까지 치고, 온라인 대결에서는 로그인 후 원래 하던 곳으로 돌아온다.",
+  "device": "mobile",
+  "start": "title",
+  "source": "index.html의 화면(scene) 전환과 버튼에서 옮김",
+  "stages": ["홈", "개인전 준비", "경기", "온라인", "계정"],
+  "vars": { "signedIn": false, "rooms": 0, "format": "", "level": "", "result": "" },
+  "screens": [
+    {
+      "id": "title", "number": "01.01", "title": "홈", "stage": 0, "origin": "source",
+      "body": "십이지 테니스", "brief": "앱의 첫 화면. 개인전, 온라인, 랭킹, 뽑기, 업적으로 갈 수 있다.",
+      "ui": { "blocks": [{ "type": "visual", "label": "열두 동물과 테니스 코트", "theme": "warm" }] },
+      "actions": [
+        { "id": "go-solo", "label": "개인전", "to": "format" },
+        { "id": "go-online", "label": "온라인", "to": "online", "kind": "secondary" },
+        { "id": "go-account", "label": "로그인", "to": "account", "kind": "secondary" }
+      ]
+    },
+    {
+      "id": "format", "number": "02.01", "title": "경기 방식", "stage": 1, "origin": "source",
+      "body": "경기 방식을 골라 주세요", "brief": "번개전, 단판전(추천), 정규전, 볼머신장 가기 중에서 고른다. 단식과 복식도 여기서 바꾼다.",
+      "ui": { "blocks": [{ "type": "rows", "rows": [
+        { "label": "번개전", "value": "매치 타이브레이크" },
+        { "label": "단판전", "value": "4게임 짧은 세트" },
+        { "label": "정규전", "value": "5세트 3선승" },
+        { "label": "볼머신장 가기", "value": "연습모드" }
+      ] }] },
+      "actions": [
+        { "id": "pick-short", "label": "단판전", "to": "mode", "set": { "format": "단판전" } },
+        { "id": "pick-practice", "label": "볼머신장 가기", "to": "select", "kind": "secondary", "set": { "format": "연습" } },
+        { "id": "format-back", "label": "뒤로", "to": "title", "kind": "back" }
+      ]
+    },
+    {
+      "id": "mode", "number": "02.02", "title": "난이도", "stage": 1, "origin": "source",
+      "body": "난이도를 골라 주세요", "detail": "{{format}}",
+      "ui": { "blocks": [{ "type": "rows", "rows": [
+        { "label": "쉬움", "value": "받기 쉬운 공" },
+        { "label": "보통", "value": "빈 곳을 노림" },
+        { "label": "어려움", "value": "드롭샷, 로브까지" }
+      ] }] },
+      "actions": [
+        { "id": "pick-normal", "label": "보통", "to": "select", "set": { "level": "보통" } },
+        { "id": "mode-back", "label": "뒤로", "to": "format", "kind": "back" }
+      ]
+    },
+    {
+      "id": "select", "number": "02.03", "title": "선수 고르기", "stage": 1, "origin": "source",
+      "body": "선수를 골라 주세요", "detail": "{{format}} · {{level}}",
+      "ui": { "blocks": [{ "type": "visual", "label": "열두 동물 중 한 명", "theme": "green" }] },
+      "actions": [
+        { "id": "pick-player", "label": "이 선수로 결정", "to": "court" },
+        { "id": "select-back", "label": "뒤로", "to": "mode", "kind": "back" }
+      ]
+    },
+    {
+      "id": "court", "number": "02.04", "title": "코트 고르기", "stage": 1, "origin": "source",
+      "body": "어느 코트에서 할까요?",
+      "ui": { "blocks": [{ "type": "rows", "rows": [
+        { "label": "하드 코트", "value": "표준 바운드" },
+        { "label": "잔디 코트", "value": "낮고 빠른 바운드" },
+        { "label": "클레이 코트", "value": "높고 느린 바운드" }
+      ] }] },
+      "actions": [
+        { "id": "pick-court", "label": "하드 코트", "to": "play" },
+        { "id": "court-back", "label": "뒤로", "to": "select", "kind": "back" }
+      ]
+    },
+    {
+      "id": "play", "number": "03.01", "title": "경기", "stage": 2, "origin": "source",
+      "body": "경기 중", "detail": "{{format}}",
+      "ui": { "blocks": [{ "type": "visual", "label": "코트와 두 선수", "theme": "green" }] },
+      "actions": [
+        { "id": "finish-win", "label": "경기 끝 (승리)", "to": "results", "kind": "simulation", "set": { "result": "승리!" } },
+        { "id": "finish-lose", "label": "경기 끝 (패배)", "to": "results", "kind": "simulation", "set": { "result": "패배" } },
+        { "id": "open-pause", "label": "일시정지", "to": "pause", "kind": "secondary" }
+      ]
+    },
+    {
+      "id": "pause", "number": "03.02", "title": "일시정지", "stage": 2, "origin": "source",
+      "body": "잠깐 쉬어요",
+      "actions": [
+        { "id": "resume", "label": "계속하기", "to": "play" },
+        { "id": "pause-home", "label": "홈으로", "to": "title", "kind": "secondary" }
+      ]
+    },
+    {
+      "id": "results", "number": "03.03", "title": "경기 결과", "stage": 2, "origin": "source",
+      "body": "{{result}}", "tone": "success",
+      "actions": [
+        { "id": "again", "label": "다시 하기", "to": "play" },
+        { "id": "results-home", "label": "홈으로", "to": "title", "kind": "secondary" }
+      ]
+    },
+    {
+      "id": "online", "number": "04.01", "title": "온라인 대결", "stage": 3, "origin": "source",
+      "body": "공개된 방", "brief": "바로 참가, 방 만들기, 코드로 참가. 로그인하지 않으면 공개된 방 목록 대신 로그인 버튼이 보인다.",
+      "uxConditions": ["로그인 전: 바로 참가를 누르면 로그인 화면으로 간다", "로그인 후 열린 방이 없으면 방 만들기로 안내한다"],
+      "actions": [
+        { "id": "join-any", "label": "바로 참가", "to": "account", "when": { "signedIn": false } },
+        { "id": "join-any-room", "label": "바로 참가", "to": "lobby", "when": { "signedIn": true, "rooms": 1 } },
+        { "id": "join-any-empty", "label": "바로 참가", "to": "make", "when": { "signedIn": true, "rooms": 0 } },
+        { "id": "make-room", "label": "방 만들기", "to": "make", "kind": "secondary" },
+        { "id": "online-back", "label": "뒤로", "to": "title", "kind": "back" },
+        { "id": "rooms-open", "label": "열린 방 생김", "to": "online", "kind": "simulation", "set": { "rooms": 1 } }
+      ]
+    },
+    {
+      "id": "make", "number": "04.02", "title": "방 만들기", "stage": 3, "origin": "source",
+      "body": "지금 빈자리가 있는 방이 없어요", "detail": "방을 만들어 기다려 보세요",
+      "actions": [
+        { "id": "create-room", "label": "방 만들기", "to": "lobby" },
+        { "id": "make-back", "label": "뒤로", "to": "online", "kind": "back" }
+      ]
+    },
+    {
+      "id": "lobby", "number": "04.03", "title": "대기실", "stage": 3, "origin": "source",
+      "body": "친구를 기다리는 중", "tone": "pending",
+      "actions": [
+        { "id": "lobby-start", "label": "경기 시작", "to": "play", "kind": "simulation" },
+        { "id": "lobby-leave", "label": "뒤로", "to": "online", "kind": "back" }
+      ]
+    },
+    {
+      "id": "account", "number": "05.01", "title": "로그인", "stage": 4, "origin": "source",
+      "body": "로그인하면 빠른 대전과 방 목록을 쓸 수 있어요",
+      "uxConditions": ["온라인에서 로그인하러 와도 뒤로는 항상 홈으로 간다"],
+      "actions": [
+        { "id": "sign-in", "label": "로그인", "to": "account", "kind": "simulation", "set": { "signedIn": true } },
+        { "id": "account-back", "label": "뒤로", "to": "title", "kind": "back" }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "solo-match", "title": "개인전 한 판",
+      "steps": [
+        { "action": "go-solo", "screen": "format" },
+        { "action": "pick-short", "screen": "mode", "vars": { "format": "단판전" } },
+        { "action": "pick-normal", "screen": "select", "vars": { "level": "보통" } },
+        { "action": "pick-player", "screen": "court" },
+        { "action": "pick-court", "screen": "play" },
+        { "action": "finish-win", "screen": "results", "vars": { "result": "승리!" } },
+        { "action": "again", "screen": "play" }
+      ]
+    },
+    {
+      "id": "online-sign-in", "title": "온라인: 로그인하고 돌아오기",
+      "steps": [
+        { "action": "go-online", "screen": "online" },
+        { "action": "join-any", "screen": "account" },
+        { "action": "sign-in", "screen": "account", "vars": { "signedIn": true } },
+        { "action": "account-back", "screen": "online", "hint": "로그인을 마치면 하던 온라인 화면으로 돌아와야 한다" },
+        { "action": "join-any-empty", "screen": "make" },
+        { "action": "create-room", "screen": "lobby" }
+      ]
+    }
+  ],
+  "proposals": [
+    {
+      "id": "account-back-to-online", "finding": "scenario/online-sign-in", "title": "로그인 뒤 온라인으로 돌아가기",
+      "reason": "온라인에서 로그인하러 온 사람은 로그인 뒤 다시 온라인 화면을 찾아 들어가야 한다.",
+      "changes": [
+        { "screen": "account", "action": { "id": "account-back", "label": "뒤로", "to": "online", "kind": "back" } }
+      ]
+    }
+  ],
+  "decisions": [
+    { "screen": "account", "question": "홈에서 바로 로그인하러 온 경우에도 뒤로가 온라인으로 가야 할까, 아니면 온 곳으로 돌아가야 할까?" }
+  ],
+  "review": {
+    "locale": "ko",
+    "requirements": [
+      { "id": "req-solo", "group": "개인전", "screen": "format", "title": "개인전 한 판", "expected": "방식, 난이도, 선수, 코트를 고르면 경기가 시작되고 끝나면 결과가 나온다.", "origin": "source" },
+      { "id": "req-sign-in-return", "group": "온라인", "screen": "account", "action": "account-back", "title": "로그인 뒤 돌아오기", "expected": "온라인에서 로그인하러 왔다면 로그인 뒤 온라인 화면으로 돌아온다.", "origin": "inferred", "suggestedScreens": ["online"] }
+    ]
+  }
+}
