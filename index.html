@@ -2252,10 +2252,13 @@ function netHost() {
       net.status = 'error'; net.msg = t === 'unavailable-id' ? '방 코드를 다시 쓸 수 없어요 · 뒤로 가서 방을 새로 만들어 주세요' : '연결 오류: ' + t; });
     net.peer.on('connection', c => {
       if (!net) return;
-      if (net.locked || net.guests.length >= (net.plan ? KINDS[net.plan].cap : 4) - 1) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 400); }); return; } // the room is full or already playing
-      const g = { conn: c, seat: null }; net.guests.push(g);
+      const seats = () => (net.plan ? KINDS[net.plan].cap : 4) - 1, inRoom = () => net.guests.filter(q => q.conn.open).length; // only friends whose connection opened hold a seat
+      if (net.locked || inRoom() >= seats()) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 400); }); return; } // the room is full or already playing
+      const g = { conn: c, seat: null, at: clock.now() }; net.guests.push(g);
+      c.on('open', () => { if (net && (net.locked || inRoom() > seats())) { c.send({ t: 'full' }); net.guests = net.guests.filter(q => q !== g); setTimeout(() => c.close(), 400); } }); // two came at once for the last seat: the later one is told
       c.on('data', d => onHostData(d, g));
-      c.on('close', () => guestLeft(g));
+      c.on('close', () => guestLeft(g)); c.on('error', () => { if (!c.open) dropKnock(g); else guestLeft(g); });
+      setTimeout(() => { if (net && net.guests.includes(g) && !c.open) dropKnock(g); }, 15000); // a friend whose connection never opened (their network refused it) frees the place again
     });
   });
 }
@@ -2282,6 +2285,7 @@ function netJoin(code) {
       net.status = 'connecting'; net.retry = 0;
       const c = net.conn = net.peer.connect('zodiac-tennis-' + code.toUpperCase(), { serialization: 'json' });
       c.on('open', () => { net.status = 'joined'; c.send({ t: 'join', nick: myNick(), a: setup.animal }); });
+      setTimeout(() => { if (net && net.conn === c && !c.open && net.status === 'connecting') { net.status = 'error'; net.msg = '방장과 연결하지 못했어요 · 와이파이나 데이터를 바꿔 다시 시도해 주세요'; try { c.close(); } catch (e) {} } }, 15000); // some networks never let the two phones meet: say so rather than wait forever
       c.on('data', d => onGuestData(d));
       c.on('close', () => netLost());
     });
@@ -2291,7 +2295,7 @@ function netJoin(code) {
 const sendAll = o => { if (net && net.guests) for (const g of net.guests) if (g.conn.open) g.conn.send(o); };
 const humans = () => 1 + net.guests.filter(g => g.seat != null).length;
 const KINDS = { single: { ko: '1 : 1 단식', sub: '친구 1명과 · 일대일', seats: [1], cap: 2 }, coop: { ko: '2 : 2 협동', sub: '친구와 한 팀 · 상대는 컴퓨터', seats: [2], cap: 2 }, versus: { ko: '2 : 2 대전', sub: '친구 1~3명 · 빈 자리는 컴퓨터', seats: [1, 2, 3], cap: 4 } };
-function kindOk(k) { const n = net && net.guests ? net.guests.length : 0; return k === 'versus' ? n >= 1 : n === 1; }
+function kindOk(k) { const n = net && net.guests ? net.guests.filter(g => g.conn.open).length : 0; return k === 'versus' ? n >= 1 : n === 1; }
 function formatBack() { // from the format page: home, or online back to the lobby to choose again
   if (net && net.role === 'host') { net.locked = false; net.kind = null; net.picks = {}; for (const g of net.guests) g.seat = null; sendAll({ t: 'relobby', n: net.guests.length, names: roomNames() }); scene = 'lobby'; }
   else scene = 'title';
@@ -2312,6 +2316,7 @@ function onHostData(d, g) {
   else if (d.t === 'stay') { g.stay = true; sayRoom(); }
   else if (d.t === 'emo' && g.seat != null && m && m.online) pushEmote(g.seat, d.e);
 }
+function dropKnock(g) { if (!net) return; net.guests = net.guests.filter(q => q !== g); try { g.conn.close(); } catch (e) {} } // never joined: no one to tell
 function guestLeft(g) { // a friend has gone: mid-match the computer takes over; before it, back to the lobby
   if (!net) return;
   net.guests = net.guests.filter(q => q !== g);
@@ -2565,7 +2570,7 @@ async function loadRooms() {
   lobbyNet.loading = false;
 }
 function roomRow() { // what the host's open room says about itself
-  const n = 1 + net.guests.length, q = net.quick;
+  const n = 1 + net.guests.filter(g => g.conn.open).length, q = net.quick;
   return { nickname: (acct.prof && acct.prof.nickname) || '방장', animal: setup.animal, kind: q ? q.kind : net.plan || 'any', format: q ? q.format : net.fmt || 'any',
     seats_taken: Math.min(4, n), seats_total: q ? QK[q.kind].seats : net.plan ? KINDS[net.plan].cap : 4, status: net.locked ? 'playing' : 'waiting' };
 }
@@ -2585,7 +2590,7 @@ function ensureSlots() { // every friend has a place: the first free of B, A, B 
   const used = new Set(); for (const g of net.guests) { if (g.slot == null || used.has(g.slot)) g.slot = null; else used.add(g.slot); }
   for (const g of net.guests) if (g.slot == null) { g.slot = [1, 2, 3].find(k => !used.has(k)); used.add(g.slot); }
 }
-function roomNames() { ensureSlots(); return [{ n: myNick(), a: setup.animal, host: true, s: 0 }].concat(net.guests.map(g => ({ n: g.nick || '손님', a: g.a | 0, wait: g.stay === false, s: g.slot, id: g.conn && g.conn.peer }))); }
+function roomNames() { ensureSlots(); return [{ n: myNick(), a: setup.animal, host: true, s: 0 }].concat(net.guests.filter(g => g.conn.open).map(g => ({ n: g.nick || '손님', a: g.a | 0, wait: g.stay === false, s: g.slot, id: g.conn && g.conn.peer }))); }
 const sayRoom = () => sendAll({ t: 'lobby', n: net.guests.length, names: roomNames(), plan: net.plan, fmt: net.fmt });
 function swapSlots(a, b) { if (!a || !b || a === b) return; const ga = net.guests.find(g => g.slot === a), gb = net.guests.find(g => g.slot === b); if (ga) ga.slot = b; if (gb) gb.slot = a; net.pickSlot = null; tone(880, 0.08, 'triangle', 0.2); sayRoom(); }
 function shuffleTeams() { const free = [1, 2, 3].sort(() => Math.random() - 0.5); net.guests.forEach((g, i) => { g.slot = free[i]; }); net.pickSlot = null; tone(990, 0.1, 'triangle', 0.2); sayRoom(); }
