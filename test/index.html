@@ -2236,7 +2236,7 @@ function startPractice() { setup.practice = true; setup.mode = 'cpu'; reset(); s
 let net = null; // { role, peer, conn, status, code, link, rin, msg, last }
 function netClose() { if (net) { if (net.role === 'host' && net.listed) unlist(net.code); try { net.peer && net.peer.destroy(); } catch (e) { /* closing */ } } net = null; view = 0; setup.mode = 'cpu'; }
 // The room server (server/worker.js): when set, rooms go through it instead of phone to phone (PeerJS).
-const RELAY = new URLSearchParams(location.search).get('relay') || ''; // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty: PeerJS as before
+const RELAY = (r => r === 'off' ? '' : r || 'wss://zodiac-tennis-rooms.ignuznim.workers.dev')(new URLSearchParams(location.search).get('relay')); // test page: the room server unless ?relay=off // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty: PeerJS as before
 class RelayPeer { // the calls the game makes on a PeerJS Peer, carried over the room server's WebSockets
   constructor(id) { this.id = id || 'g' + Math.random().toString(36).slice(2, 10); this.h = {}; this.conns = {}; this.ws = null; this.destroyed = false; this.disconnected = false;
     const code = id && id.startsWith('zodiac-tennis-') ? id.slice(14) : null;
