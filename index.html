@@ -2118,6 +2118,7 @@ function drawMatch() {
   if (h && !m.banner && !notice) toastPill(h, playMsgY(), 1); // a standing hint (the serve, the first hits): the toast's own look, staying while it applies; a passing toast takes its place
   if (touchUI) drawTouch(); else drawLegend();
   if (net && net.msg) text(net.msg, W / 2, 170 + SB_EXTRA(), 20, CREAM, 'center', OUT, F_B);
+  if (NETDIAG && net && net.role === 'guest') { const now = performance.now(); if (!net.pingAt || now - net.pingAt > 1000) { net.pingAt = now; if (net.conn && net.conn.open) net.conn.send({ t: 'png', at: now }); } text(`왕복 ${net.rtt == null ? '-' : Math.round(net.rtt)}ms · ${RELAY ? '서버' : '직접'}`, W / 2, H - 470, 20, '#ffffff', 'center', OUT, F_T); }
 }
 
 // ---- 볼머신장: a ball machine feeds, each lesson teaches one shot, and every shot is explained ----
@@ -2234,6 +2235,7 @@ function startPractice() { setup.practice = true; setup.mode = 'cpu'; reset(); s
 let net = null; // { role, peer, conn, status, code, link, rin, msg, last }
 function netClose() { if (net) { if (net.role === 'host' && net.listed) unlist(net.code); try { net.peer && net.peer.destroy(); } catch (e) { /* closing */ } } net = null; view = 0; setup.mode = 'cpu'; }
 // The room server (server/worker.js): when set, rooms go through it instead of phone to phone (PeerJS).
+const NETDIAG = false; // test page: a guest pings the host each second and shows the round trip
 const RELAY = ''; // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty: PeerJS as before
 class RelayPeer { // the calls the game makes on a PeerJS Peer, carried over the room server's WebSockets
   constructor(id) { this.id = id || 'g' + Math.random().toString(36).slice(2, 10); this.h = {}; this.conns = {}; this.ws = null; this.destroyed = false; this.disconnected = false;
@@ -2348,6 +2350,7 @@ const netCpu = () => net && (net.kind === 'coop' || (net.kind === 'versus' && hu
 function onHostData(d, g) {
   if (!net) return;
   if (d.t === 'join') { g.nick = String(d.nick || '손님').slice(0, 8); g.a = clamp(d.a | 0, 0, 11); sayRoom(); tone(880, 0.12, 'triangle', 0.25); if (net.quick && !net.quick.fillAt) net.quick.fillAt = clock.now() + 20; }
+  else if (d.t === 'png') { if (g.conn.open) g.conn.send({ t: 'pnr', at: d.at }); }
   else if (d.t === 'unpick' && g.seat != null) { delete net.picks[g.seat]; sendReady(); }
   else if (d.t === 'pick' && g.seat != null) { net.picks[g.seat] = { a: clamp(d.animal | 0, 0, 11), gear: d.gear && typeof d.gear === 'object' ? d.gear : {}, ctrl: 'remote', nick: g.nick && g.nick !== '손님' ? g.nick : null }; sendReady(); onlineStart(); }
   else if (d.t === 'i' && g.seat != null) { net.rin[g.seat] = d; if (typeof d.rt === 'number' && m) { const l = m.t - d.rt; if (l > -0.05 && l < 1) g.lag = g.lag == null ? l : g.lag + (l - g.lag) * 0.2; } } // how far behind their screen runs
@@ -2373,6 +2376,7 @@ function onGuestData(d) {
   else if (d.t === 'ready') net.ready = { n: d.n | 0, need: d.need | 0 };
   else if (d.t === 'start') { net.snap = null; net.buf = []; net.rt = null; net.myPick = null; net.ready = null; view = net.seat; seenFx = 0; hints = { hits: 0, power: 0, shots: 0 }; net.starting = true; } // the match shows once the host's first picture arrives
   else if (d.t === 'again') { net.myPick = null; net.ready = null; net.ask = true; tone(880, 0.1, 'triangle', 0.2); }
+  else if (d.t === 'pnr') { const r = performance.now() - d.at; net.rtt = net.rtt == null ? r : net.rtt * 0.7 + r * 0.3; }
   else if (d.t === 's') { // every picture is kept a moment, with where things stood in it, so the screen can play them back evenly
     const M = d.m, B = net.buf || (net.buf = []); if (!M || !M.P || !M.P[view]) return; // a late picture of the last match, with fewer players than this one
     if (B.length && M.t < B[B.length - 1].t - 1) B.length = 0; // time went back a long way: a new match started

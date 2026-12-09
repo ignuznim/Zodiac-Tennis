@@ -19,6 +19,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), m = url.pathname.match(/^\/room\/([A-Z0-9]{4,12})$/);
     if (url.pathname === '/' || url.pathname === '/health') return new Response('zodiac-tennis room server: ok', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    const w = url.pathname.match(/^\/where\/([A-Z0-9]{4,12})$/); // where this phone meets Cloudflare, and where that room's server runs
+    if (w) { const r = await env.ROOMS.get(env.ROOMS.idFromName(w[1])).fetch('https://do/where'); return new Response(`phone edge: ${req.cf && req.cf.colo}\nroom server: ${await r.text()}`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'access-control-allow-origin': '*' } }); }
     if (!m) return new Response('not found', { status: 404 });
     const origin = req.headers.get('Origin');
     if (origin && !ORIGINS.includes(origin)) return new Response('forbidden', { status: 403 });
@@ -36,6 +38,7 @@ export class Room {
   send(ws, o) { try { ws.send(JSON.stringify(o)); } catch (e) { /* gone */ } }
 
   async fetch(req) {
+    if (new URL(req.url).pathname === '/where') { const t = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text(); return new Response((t.match(/colo=(\w+)/) || [])[1] || '?'); }
     const url = new URL(req.url), role = url.searchParams.get('role'), pair = new WebSocketPair(), [client, ws] = Object.values(pair);
     if (role === 'host') {
       if (this.host()) { this.state.acceptWebSocket(ws, ['refused']); this.send(ws, { k: 'err', t: 'unavailable-id' }); ws.close(4001, 'taken'); return new Response(null, { status: 101, webSocket: client }); }
