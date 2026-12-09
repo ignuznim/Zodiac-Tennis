@@ -2235,7 +2235,45 @@ function startPractice() { setup.practice = true; setup.mode = 'cpu'; reset(); s
 // ---- Online: browser to browser over a link. The host runs the match, the guest sends keys ----
 let net = null; // { role, peer, conn, status, code, link, rin, msg, last }
 function netClose() { if (net) { if (net.role === 'host' && net.listed) unlist(net.code); try { net.peer && net.peer.destroy(); } catch (e) { /* closing */ } } net = null; view = 0; setup.mode = 'cpu'; }
+// The room server (server/worker.js): when set, rooms go through it instead of phone to phone (PeerJS).
+const RELAY = new URLSearchParams(location.search).get('relay') || ''; // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty: PeerJS as before
+class RelayPeer { // the calls the game makes on a PeerJS Peer, carried over the room server's WebSockets
+  constructor(id) { this.id = id || 'g' + Math.random().toString(36).slice(2, 10); this.h = {}; this.conns = {}; this.ws = null; this.destroyed = false; this.disconnected = false;
+    const code = id && id.startsWith('zodiac-tennis-') ? id.slice(14) : null;
+    if (code) this.dial(code); else setTimeout(() => this.emit('open', this.id), 0); } // a host opens its room; a guest has nothing to open until it connects
+  on(ev, fn) { (this.h[ev] = this.h[ev] || []).push(fn); } emit(ev, a) { for (const f of this.h[ev] || []) f(a); }
+  dial(code) { // the host's own line to its room
+    const ws = this.ws = new WebSocket(`${RELAY}/room/${code}?role=host`);
+    ws.onmessage = e => { let q; try { q = JSON.parse(e.data); } catch (_) { return; }
+      if (q.k === 'open') { this.disconnected = false; this.emit('open', this.id); }
+      else if (q.k === 'err') this.emit('error', { type: q.t });
+      else if (q.k === 'conn') { const c = new RelayConn(q.from, d => this.ws && this.ws.readyState === 1 && this.ws.send(JSON.stringify({ k: 'd', to: q.cid, d })), () => this.ws && this.ws.readyState === 1 && this.ws.send(JSON.stringify({ k: 'x', to: q.cid }))); this.conns[q.cid] = c; this.emit('connection', c); setTimeout(() => c.opened(), 0); }
+      else if (q.k === 'd') { const c = this.conns[q.cid]; if (c) c.emit('data', q.d); }
+      else if (q.k === 'x') { const c = this.conns[q.cid]; if (c) { delete this.conns[q.cid]; c.gone(); } } };
+    ws.onclose = () => { if (this.destroyed) return; this.disconnected = true; for (const k in this.conns) this.conns[k].gone(); this.conns = {}; this.emit('disconnected'); };
+    ws.onerror = () => { if (!this.destroyed) this.emit('error', { type: 'network' }); };
+  }
+  reconnect() { const code = this.id.startsWith('zodiac-tennis-') ? this.id.slice(14) : null; if (code && !this.destroyed) this.dial(code); }
+  connect(id) { // a guest knocks on a room
+    const code = String(id).replace(/^zodiac-tennis-/, ''), ws = new WebSocket(`${RELAY}/room/${code}?role=guest&id=${encodeURIComponent(this.id)}`), c = new RelayConn(id, d => ws.readyState === 1 && ws.send(JSON.stringify({ k: 'd', d })), () => { try { ws.close(); } catch (_) {} });
+    ws.onmessage = e => { let q; try { q = JSON.parse(e.data); } catch (_) { return; }
+      if (q.k === 'ok') c.opened(); else if (q.k === 'd') c.emit('data', q.d); else if (q.k === 'x') c.gone();
+      else if (q.k === 'err') { if (q.t === 'full') { c.emit('data', { t: 'full' }); c.gone(); } else this.emit('error', { type: q.t }); } };
+    ws.onclose = () => c.gone(); ws.onerror = () => { if (!c.open) this.emit('error', { type: 'network' }); };
+    this.guestWs = ws; return c;
+  }
+  destroy() { this.destroyed = true; try { this.ws && this.ws.close(); } catch (_) {} try { this.guestWs && this.guestWs.close(); } catch (_) {} for (const k in this.conns) this.conns[k].gone(); }
+}
+class RelayConn { // one line between a host and a guest, as a PeerJS DataConnection
+  constructor(peer, tx, cut) { this.peer = peer; this.tx = tx; this.cut = cut; this.open = false; this.h = {}; this.done = false; }
+  on(ev, fn) { (this.h[ev] = this.h[ev] || []).push(fn); } emit(ev, a) { for (const f of this.h[ev] || []) f(a); }
+  opened() { if (this.open || this.done) return; this.open = true; this.emit('open'); }
+  send(o) { if (this.open) this.tx(o); }
+  close() { if (this.done) return; this.cut(); this.gone(); }
+  gone() { if (this.done) return; this.done = true; this.open = false; this.emit('close'); }
+}
 function loadPeer(cb) {
+  if (RELAY) { window.Peer = RelayPeer; return cb(); } // the room server, not phone to phone
   if (window.Peer) return cb();
   const s = document.createElement('script'); s.src = 'vendor/peerjs.min.js'; s.onload = cb;
   s.onerror = () => { net.status = 'error'; net.msg = '연결 라이브러리를 불러오지 못했어요'; }; document.head.appendChild(s);
