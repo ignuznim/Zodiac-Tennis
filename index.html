@@ -5178,6 +5178,7 @@ if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol ==
   press(code) { hit.add(code); },
   hold(code, on) { on ? down.add(code) : down.delete(code); },
   get events() { return events; },
+  get hot() { return hot; }, // the keys the last frame drew, for the layout check
   step(n = 1, draw = true, alpha = 1) {
     for (let i = 0; i < n; i++) step();
     if (draw) { ALPHA = alpha; drawFrame(); }

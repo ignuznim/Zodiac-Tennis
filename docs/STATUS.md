@@ -1,0 +1,22 @@
+# Where things stand
+
+Update this file whenever work starts, stops or is promised. Newest first within each part.
+
+## In progress
+- **Oracle Cloud room server (Japan Central, Osaka, Always Free).** Instances could not be made: "Out of capacity" for both VM.Standard.E2.1.Micro and VM.Standard.A1.Flex (1 OCPU, 6 GB). The settings are saved as the stack `zodiac-tennis` (Resource Manager → Stacks); the owner retries Apply from time to time.
+  When Apply succeeds:
+  1. Attach an Ephemeral public IP to the instance (the subnet made in the wizard could not give one at creation).
+  2. Add ingress rules to the VCN's default security list: 0.0.0.0/0, TCP 80 and 443.
+  3. Check `https://<ip-with-dashes>.sslip.io/health` returns ok (setup waits for the internet, then installs itself).
+  4. Point the test page's RELAY default at `wss://<ip-with-dashes>.sslip.io` (tools/mktest.py), measure the delay with two phones.
+  5. If good, set RELAY in the live game (keep PeerJS as the fallback when the server cannot be reached, if it can be done simply).
+  6. Then remind the owner to remove Cloudflare: delete the API token `zodiac-tennis-server`, delete the GitHub Secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, delete the Cloudflare account; and remove server/worker.js, server/wrangler.toml and .github/workflows/server.yml from the repo.
+- The owner chose: free only, never pay or upgrade; no "phone first, Cloudflare as fallback" meantime: Cloudflare goes as soon as Oracle works.
+
+## On hold (the owner said wait)
+- **UI renewal** (arcade and indie feel with Korean identity). Five themes were mocked up; recommended ① 단청 아레나. No source changes until the owner picks a theme. Brief: keep logic, balance, Supabase and features; tokens, less top decoration, keep the match layout, clear win/lose, redrawn characters.
+
+## Ideas offered, not asked for yet
+- A service worker so the game opens offline once installed.
+- A pity count for 뽑기 (an item guaranteed after N draws); 농악복 (u43) is just rare, not broken.
+- Task #16: a page indicator and difficulty slider proposal (the slider part shipped as the level slider).

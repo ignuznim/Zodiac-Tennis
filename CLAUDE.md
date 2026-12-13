@@ -2,6 +2,29 @@
 
 The owner reviews every change on a phone. These rules come from their repeated requests; follow them without being asked.
 
+## Start here, every session
+1. Read docs/STATUS.md: work in progress, things promised to the owner, ideas on hold. Update it when any of that changes.
+2. Read docs/WORKFLOW.md before changing anything: the check, the test page, commit and push, and what to send the owner.
+3. Sessions run in throwaway containers: anything only in a scratchpad or /tmp is gone next time. Tools, notes and anything worth keeping go in the repo (tools/, docs/) and get pushed.
+
+## Files
+- index.html: the whole game (one canvas, plain JavaScript, no engine or framework). config.js: game numbers. notices.json: update notes.
+- test/index.html: the test page, built by tools/mktest.py. Never edit it by hand.
+- tools/check.js: the check before every commit. tools/out/ holds its screenshots and is not committed.
+- supabase/1_…8_*.sql: the database, one numbered file per part (see below). server/: the online room server (server/README.md).
+- assets/ (fonts, the owner's emoji pictures; where each came from in assets/provenance.yaml), icons/, vendor/ (PeerJS, Supabase), cover.png (the store cover, shot with ?scene=cover).
+- .claude/skills: design skills (see the last section).
+
+## Talking with the owner
+- Write to them in Korean, short, for a phone screen. They are not a programmer: say what they will see, not code.
+- Never ask them to paste a secret (API token, private SSH key, service key, password) into the chat. Secrets go in GitHub Secrets or the service's own settings.
+- Never write their email address or account names into the repo: everything here is public on the web.
+- Ask before anything that costs money or is hard to undo (paid plans, Oracle "Upgrade", deleting accounts or data).
+
+## Code safety
+- index.html is full of one-line chains like `if (...) { } else if (...) { }`: never add a `//` comment in the middle of such a line; it silently comments out the rest. This has broken the game more than once; tools/check.js catches it.
+- The game script is sealed in one function; window.game (localhost only) is how checks read and drive it.
+
 ## Text inside boxes
 - Every piece of text sits inside its box with even margins: the same space above and below, and on both sides.
 - When a box holds several lines (a title and one or two lines under it), centre the whole block vertically and check the bottom margin as carefully as the top.
@@ -23,12 +46,11 @@ The owner reviews every change on a phone. These rules come from their repeated 
   3. Things you only read inside them (stat tiles, tables, pictures, info lines): no dark outline: a light rim (#e6dccd, 2) or a soft fill.
   An empty place to fill is the tappable card, dashed. Before removing or adding outlines on one page, place each part in this order and keep the other pages consistent with it.
 - Windows come in three widths (the owner's choice, 2026-11-26), POP_S / POP_M / POP_L in index.html: S (468) for a question or a short notice (홈으로 확인, 일시정지, 경기 보상, 코드로 참가, 설정); M (611) for one card or form or a short list (프로필, 품계, 점수 카드, 방 만들기, 공지사항, 조작법, 레슨 고르기, 개발자에게 한마디); L (the page's width) for the closets. A window's keys are popKey: 56 tall, 25 type as shown, sized to their words at the bottom right; a pair shares one width, the one that goes on at the right.
-- Before committing any UI change, check the whole screen, not just the part touched: nothing overlaps (text on text, text past its box, buttons on buttons, a popup's parts on the page under it), margins are even and the same from screen to screen, and things sit on a grid: rows share one left edge and one baseline, columns line up, equal items get equal sizes and gaps. Run the layout audit (overlaps and overflow at 390 x 844 and 390 x 600) and look at the screenshots.
+- Before committing any UI change, check the whole screen, not just the part touched: nothing overlaps (text on text, text past its box, buttons on buttons, a popup's parts on the page under it), margins are even and the same from screen to screen, and things sit on a grid: rows share one left edge and one baseline, columns line up, equal items get equal sizes and gaps. Run `node tools/check.js` (script errors, overlapping keys and keys past the edge at 390 x 844 and 390 x 600) and look at the screenshots in tools/out/.
 
 ## Drawing
 - Work of one kind stays of one kind: a redrawn animal, item or button must match the others in style (outline, shading with shade(), proportions).
 - After touching any shared drawing code (drawAnimal, drawHead, drawEars, drawTail, items), render all twelve animals front and back and look at every one before committing, not just the one changed.
-- index.html is full of one-line chains like `if (...) { } else if (...) { }`: never add a `//` comment in the middle of such a line; it silently comments out the rest.
 
 ## Versions (APP_VERSION in index.html)
 - Keep the numbers small: players should never see something like 1.10.0. The owner set it back to 1.8.6 on 2026-11-16.

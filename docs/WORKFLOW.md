@@ -1,0 +1,33 @@
+# How a change is made
+
+Branch: gh-pages (it is the live site: https://ignuznim.github.io/Zodiac-Tennis/, test page /test/).
+Everything pushed is public and live within a minute or two.
+
+## Every change
+1. Edit index.html (and config.js, notices.json, supabase/*.sql as needed).
+2. `python3 tools/mktest.py`: rebuild the test page. It stops if a test switch can no longer be found; then fix tools/mktest.py, never the test page by hand.
+3. `node tools/check.js` (or `node tools/check.js title select` for some screens):
+   - must end with "No script errors";
+   - read every △ line (overlapping keys, keys past the edge) and fix the real ones;
+   - open the screenshots in tools/out/ for every screen the change touches, at both heights.
+4. UI change: also follow the "Text inside boxes" and "Buttons and space" rules in CLAUDE.md and look at the whole screen, not only the part touched.
+5. Drawing change (animals, items): render all twelve animals front and back and look at each.
+6. Players will notice it? Add or extend a note in notices.json (rules in CLAUDE.md). Version: only with the owner's go-ahead.
+7. Commit with a plain English message of what changed and the attribution lines the session gives, then `git push origin gh-pages`.
+8. Tell the owner in Korean what changed and what to look at, with a screenshot when it is visual.
+
+## Database (Supabase)
+- Project cvlsgzhprpabzchmoutn. The game holds only the publishable key; it can send feedback but not read it.
+- A changed part: send the owner the whole numbered file as an attachment and name which file to run in the SQL Editor. Each file must be safe to run again (CLAUDE.md, "The database").
+- Feedback (table feedback, kind error | ux | idea | …): the owner downloads it as JSON and uploads it, or connects the Supabase connector on claude.ai so a new session can read it. Fixed rows: `update public.feedback set done = true where id <= N;`.
+- A bare "Script error." with no stack comes from a browser's add-ons, not the game; the game no longer reports it.
+
+## Online play
+- Host-authoritative: the host's phone runs the match; guests send input and draw what the host sends.
+- RELAY in index.html: empty means PeerJS phone to phone (live game now). The test page uses the room server unless ?relay=off.
+- The test page also shows a guest's round trip (NETDIAG). server/README.md has the servers and their state.
+- Test with two phones (or two browser windows) side by side: one makes a room, the other joins by code.
+
+## Test page switches (tools/mktest.py)
+?relay=off | wss://… · ?view= (hall window view) · ?install=ios|ios18|android · ?lv=card|bar · ?look=track|pill · ?closet=sheet|push|fade|zoom|expand.
+Any page: ?scene=<name> opens a screen directly, ?touch=1 phone controls, ?manual=1 stops the loop (checks), ?res=1 screen numbers.

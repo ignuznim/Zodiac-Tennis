@@ -1,0 +1,6 @@
+# made on the machine, never part of the game
+__pycache__/
+node_modules/
+.wrangler/
+tools/out/
+.DS_Store

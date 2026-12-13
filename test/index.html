@@ -4,8 +4,8 @@
 <!-- Date: 2026-11-12 -->
 <html lang="ko">
 <head>
-<base href="../">
 <meta charset="utf-8">
+<base href="../">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>십이지 테니스 · 테스트</title>
 <!-- saved to a home screen: the app's name and icon -->
@@ -67,8 +67,8 @@
 </head>
 <body>
 <canvas id="game"></canvas>
-<div style="position:fixed;left:6px;bottom:6px;z-index:9;font:12px sans-serif;color:#fff;background:rgba(226,87,76,0.85);padding:2px 7px;border-radius:9px;pointer-events:none">테스트 버전</div>
 <div id="safe"></div>
+<div style="position:fixed;left:6px;bottom:6px;z-index:9;font:12px sans-serif;color:#fff;background:rgba(226,87,76,0.85);padding:2px 7px;border-radius:9px;pointer-events:none">테스트 버전</div>
 <input id="codeInline" maxlength="6" enterkeyhint="go" spellcheck="false" autocomplete="off" autocapitalize="characters" aria-label="방 코드">
 <input id="nickInline" maxlength="8" enterkeyhint="done" spellcheck="false" autocomplete="off" aria-label="닉네임">
 <div id="fb"><form autocomplete="off">
@@ -2238,7 +2238,7 @@ let net = null; // { role, peer, conn, status, code, link, rin, msg, last }
 function netClose() { if (net) { if (net.role === 'host' && net.listed) unlist(net.code); try { net.peer && net.peer.destroy(); } catch (e) { /* closing */ } } net = null; view = 0; setup.mode = 'cpu'; }
 // The room server (server/worker.js): when set, rooms go through it instead of phone to phone (PeerJS).
 const NETDIAG = true; // test page: a guest pings the host each second and shows the round trip
-const RELAY = (r => r === 'off' ? '' : r || 'wss://zodiac-tennis-rooms.ignuznim.workers.dev')(new URLSearchParams(location.search).get('relay')); // test page: the room server unless ?relay=off // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty: PeerJS as before
+const RELAY = (r => r === 'off' ? '' : r || 'wss://zodiac-tennis-rooms.ignuznim.workers.dev')(new URLSearchParams(location.search).get('relay')); // test page: the room server unless ?relay=off; // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty: PeerJS as before
 class RelayPeer { // the calls the game makes on a PeerJS Peer, carried over the room server's WebSockets
   constructor(id) { this.id = id || 'g' + Math.random().toString(36).slice(2, 10); this.h = {}; this.conns = {}; this.ws = null; this.destroyed = false; this.disconnected = false;
     const code = id && id.startsWith('zodiac-tennis-') ? id.slice(14) : null;
@@ -5061,11 +5061,11 @@ function drawNotice() {
   const a = CALM ? 1 : Math.min(1, t / 0.2, (2.8 - t) / 0.3), y = (scene === 'play' || scene === 'pause') && m ? playMsgY() : LY.bot - LY.gap - 60; // a toast: fades in where it stands (200 ms), stays, fades out (300 ms); just above the bottom row, under the scoreboard in a match
   toastPill(notice.s, y, a);
 }
-// ---- 화면 모션 (test): push for the solo flow, fade through between unrelated screens, tab switch inside a screen, modal present over a match
+// ---- 화면 모션: push for the solo flow, fade through between unrelated screens, tab switch inside a screen, modal present over a match
 const CALM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const easeOut = u => 1 - Math.pow(1 - u, 3), easeDrawer = u => { let a = 0, b = 1; for (let i = 0; i < 18; i++) { const m = (a + b) / 2, x = 3 * m * (1 - m) * (1 - m) * 0.32 + 3 * m * m * (1 - m) * 0 + m * m * m; if (x < u) a = m; else b = m; } const t = (a + b) / 2; return 3 * t * (1 - t) * (1 - t) * 0.72 + 3 * t * t * (1 - t) * 1 + t * t * t; }; // cubic-bezier(0.32, 0.72, 0, 1)
 const FLOW = ['format', 'mode', 'select', 'court'], MODALS = ['pause', 'help', 'lessons'];
-const CLOSET_MO = new URLSearchParams(location.search).get('closet') || 'sheet'; // test only: sheet, push, fade, zoom, expand
+const CLOSET_MO = new URLSearchParams(location.search).get('closet') || 'sheet'; // the closet rises like a sheet and goes back down (push, fade, zoom and expand were tried on the test page)
 let zoomFrom = null; // where a page that zooms open was tapped
 let viewTab0 = -1, viewKey0 = '', viewScene0 = '', viewOv0 = 0, viewAt = 0, sceneAt = 0, trans = null, snapC = null, newC = null, FIX = [];
 // Three motions only, the same for the same kind of move:
@@ -5087,7 +5087,7 @@ function viewWatch() { // before a frame: has the view changed since the last on
   else if ((to === 'notice' && from === 'title') || (from === 'notice' && to === 'title')) { if (from === 'notice') { kind = 'fade'; dur = 0.16; win = true; } } // 공지사항 is a window over the title page
   else if ((to === 'make' && from === 'online') || (from === 'make' && to === 'online')) { if (from === 'make') { kind = 'fade'; dur = 0.16; win = true; } } // 방 만들기 is a window over the online page
   else if ((to === 'closet' && (from === 'select' || from === 'wardrobe')) || (from === 'closet' && (to === 'select' || to === 'wardrobe'))) { if (from === 'closet') { kind = 'fade'; dur = 0.16; win = true; } } // over 선수 선택 the closet is a window: it pops in by itself and fades away
-  else if (to === 'closet' || from === 'closet') { const M = CLOSET_MO, open = to === 'closet'; // test: the closet's way in and out, chosen by ?closet=
+  else if (to === 'closet' || from === 'closet') { const M = CLOSET_MO, open = to === 'closet'; // the closet's way in and out
     if (M === 'sheet') { kind = open ? 'sheetUp' : 'sheetDown'; dur = open ? 0.36 : 0.28; }
     else if (M === 'push') { kind = 'slide'; dir = open ? 1 : -1; r = [0, LY.top - 14, W, LY.bot - 6]; dur = 0.22; }
     else if (M === 'expand' && open && zoomFrom && zoomFrom.r) { kind = 'expand'; dur = 0.34; }
@@ -5180,6 +5180,7 @@ if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol ==
   press(code) { hit.add(code); },
   hold(code, on) { on ? down.add(code) : down.delete(code); },
   get events() { return events; },
+  get hot() { return hot; }, // the keys the last frame drew, for the layout check
   step(n = 1, draw = true, alpha = 1) {
     for (let i = 0; i < n; i++) step();
     if (draw) { ALPHA = alpha; drawFrame(); }
