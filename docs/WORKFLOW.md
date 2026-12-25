@@ -27,6 +27,7 @@ Everything pushed is public and live within a minute or two.
 - RELAY in index.html: empty means PeerJS phone to phone (live game now). The test page uses the room server unless ?relay=off.
 - The test page also shows a guest's round trip (NETDIAG). server/README.md has the servers and their state.
 - Test with two phones (or two browser windows) side by side: one makes a room, the other joins by code.
+- Drops: a guest whose line closes or goes quiet (6 s without a word; both sides ask every second) reconnects by itself, and the host keeps its seat for 40 s while the computer plays it (AWAY_S). After any change to online code run `bash tools/net/run.sh`: two pages play through the room server run locally, and the guest is cut off three ways.
 
 ## Test page switches (tools/mktest.py)
 ?relay=off | wss://… · ?view= (hall window view) · ?install=ios|ios18|android · ?lv=card|bar · ?look=track|pill · ?closet=sheet|push|fade|zoom|expand.
