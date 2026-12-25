@@ -4,6 +4,7 @@
 # drop.js clean  : the guest's line closes   -> it reconnects at once to the same seat
 # drop.js silent : the line goes quiet        -> noticed after 6 s, same seat again
 # gone.js        : the host disappears        -> the guest says so after 40 s
+# jitter.js wifi|lte|bad : pictures arrive unevenly as on a phone network -> stuckPct is the share of frames frozen (keep it low)
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd); W=$(mktemp -d)
 ( cd "$W" && npm init -y >/dev/null && npm i ws@8 >/dev/null 2>&1 )
@@ -17,3 +18,4 @@ cd "$ROOT"
 echo "== clean drop"; node tools/net/drop.js clean | tail -2
 echo "== silent drop"; node tools/net/drop.js silent | tail -2
 echo "== host gone"; node tools/net/gone.js
+echo "== uneven arrival"; for p in wifi lte bad; do node tools/net/jitter.js $p; done
