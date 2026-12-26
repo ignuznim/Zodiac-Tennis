@@ -2240,8 +2240,8 @@ const NETDIAG = true; // test page: a guest pings the host each second and shows
 const RELAY = (r => r === 'off' ? '' : r || 'wss://zodiac-tennis-rooms.ignuznim.workers.dev')(new URLSearchParams(location.search).get('relay')); // test page: the room server unless ?relay=off; // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty: PeerJS as before
 // Phone networks often refuse a direct link between two phones (the guest sat at '접속 중' while the host saw nothing).
 // When RELAY_BACKUP is set, the host's room is also open on that room server, and a guest whose direct link has not opened in DIRECT_S goes there.
-// Off until the owner chooses a server for it (Cloudflare until Oracle runs, or Oracle).
-const RELAY_BACKUP = '', DIRECT_S = 5;
+// The owner chose (2026-12-26): the Cloudflare worker until the Oracle server runs, then the Oracle address here.
+const RELAY_BACKUP = 'wss://zodiac-tennis-rooms.ignuznim.workers.dev', DIRECT_S = 5;
 class RelayPeer { // the calls the game makes on a PeerJS Peer, carried over the room server's WebSockets
   constructor(id, url) { this.url = url || RELAY; this.id = id || 'g' + Math.random().toString(36).slice(2, 10); this.h = {}; this.conns = {}; this.ws = null; this.destroyed = false; this.disconnected = false;
     const code = id && id.startsWith('zodiac-tennis-') ? id.slice(14) : null;

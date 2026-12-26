@@ -6,7 +6,7 @@ here = os.path.dirname(os.path.abspath(__file__)); src = open(os.path.join(here,
 def one(a, b):
     global src
     assert src.count(a) == 1, a; src = src.replace(a, b)
-one("const RELAY_BACKUP = ''", "const RELAY_BACKUP = 'ws://127.0.0.1:8080'")
+one("const RELAY_BACKUP = 'wss://zodiac-tennis-rooms.ignuznim.workers.dev'", "const RELAY_BACKUP = 'ws://127.0.0.1:8080'")
 fake = """<script>
 // a PeerJS stand-in whose links never open: knocks reach the host, nothing more (pages share it through BroadcastChannel)
 (() => { const bc = new BroadcastChannel('fakepeer'); const hosts = {};
