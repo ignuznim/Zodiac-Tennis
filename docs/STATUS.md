@@ -3,6 +3,7 @@
 Update this file whenever work starts, stops or is promised. Newest first within each part.
 
 ## In progress
+- **Online link check and waiting (2026-12-26):** shipped. Bars on each friend's card in the room, a question before 경기 시작 with a weak line, the match waits up to 20 s for a quiet or dropped friend (3 2 1 to go on), then the computer takes over. Tested between two browsers on this machine; not yet on real phones: ask the owner to try it with a friend.
 - **Online drops (2026-12-25):** automatic reconnect to the same seat shipped, no server needed. Still possible next, if friends still cannot connect at all (not drops): a free TURN service for phone networks that block direct links; Supabase Realtime as a stand-in relay when the direct link fails.
 - **Oracle Cloud room server (Japan Central, Osaka, Always Free).** Instances could not be made: "Out of capacity" for both VM.Standard.E2.1.Micro and VM.Standard.A1.Flex (1 OCPU, 6 GB). The settings are saved as the stack `zodiac-tennis` (Resource Manager → Stacks); the owner retries Apply from time to time.
   When Apply succeeds:
