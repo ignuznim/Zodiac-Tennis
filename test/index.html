@@ -2234,17 +2234,21 @@ function startPractice() { setup.practice = true; setup.mode = 'cpu'; reset(); s
 
 // ---- Online: browser to browser over a link. The host runs the match, the guest sends keys ----
 let net = null; // { role, peer, conn, status, code, link, rin, msg, last }
-function netClose() { if (net) { if (net.role === 'host' && net.listed) unlist(net.code); try { net.peer && net.peer.destroy(); } catch (e) { /* closing */ } } net = null; view = 0; setup.mode = 'cpu'; }
+function netClose() { if (net) { if (net.role === 'host' && net.listed) unlist(net.code); try { net.peer && net.peer.destroy(); } catch (e) { /* closing */ } try { net.alt && net.alt.destroy(); } catch (e) {} } net = null; view = 0; setup.mode = 'cpu'; }
 // The room server (server/worker.js): when set, rooms go through it instead of phone to phone (PeerJS).
 const NETDIAG = true; // test page: a guest pings the host each second and shows the round trip
 const RELAY = (r => r === 'off' ? '' : r || 'wss://zodiac-tennis-rooms.ignuznim.workers.dev')(new URLSearchParams(location.search).get('relay')); // test page: the room server unless ?relay=off; // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty: PeerJS as before
+// Phone networks often refuse a direct link between two phones (the guest sat at '접속 중' while the host saw nothing).
+// When RELAY_BACKUP is set, the host's room is also open on that room server, and a guest whose direct link has not opened in DIRECT_S goes there.
+// Off until the owner chooses a server for it (Cloudflare until Oracle runs, or Oracle).
+const RELAY_BACKUP = '', DIRECT_S = 5;
 class RelayPeer { // the calls the game makes on a PeerJS Peer, carried over the room server's WebSockets
-  constructor(id) { this.id = id || 'g' + Math.random().toString(36).slice(2, 10); this.h = {}; this.conns = {}; this.ws = null; this.destroyed = false; this.disconnected = false;
+  constructor(id, url) { this.url = url || RELAY; this.id = id || 'g' + Math.random().toString(36).slice(2, 10); this.h = {}; this.conns = {}; this.ws = null; this.destroyed = false; this.disconnected = false;
     const code = id && id.startsWith('zodiac-tennis-') ? id.slice(14) : null;
     if (code) this.dial(code); else setTimeout(() => this.emit('open', this.id), 0); } // a host opens its room; a guest has nothing to open until it connects
   on(ev, fn) { (this.h[ev] = this.h[ev] || []).push(fn); } emit(ev, a) { for (const f of this.h[ev] || []) f(a); }
   dial(code) { // the host's own line to its room
-    const ws = this.ws = new WebSocket(`${RELAY}/room/${code}?role=host`);
+    const ws = this.ws = new WebSocket(`${this.url}/room/${code}?role=host`);
     ws.onmessage = e => { let q; try { q = JSON.parse(e.data); } catch (_) { return; }
       if (q.k === 'open') { this.disconnected = false; this.emit('open', this.id); }
       else if (q.k === 'err') this.emit('error', { type: q.t });
@@ -2256,7 +2260,7 @@ class RelayPeer { // the calls the game makes on a PeerJS Peer, carried over the
   }
   reconnect() { const code = this.id.startsWith('zodiac-tennis-') ? this.id.slice(14) : null; if (code && !this.destroyed) this.dial(code); }
   connect(id) { // a guest knocks on a room
-    const code = String(id).replace(/^zodiac-tennis-/, ''), ws = new WebSocket(`${RELAY}/room/${code}?role=guest&id=${encodeURIComponent(this.id)}`), c = new RelayConn(id, d => ws.readyState === 1 && ws.send(JSON.stringify({ k: 'd', d })), () => { try { ws.close(); } catch (_) {} });
+    const code = String(id).replace(/^zodiac-tennis-/, ''), ws = new WebSocket(`${this.url}/room/${code}?role=guest&id=${encodeURIComponent(this.id)}`), c = new RelayConn(id, d => ws.readyState === 1 && ws.send(JSON.stringify({ k: 'd', d })), () => { try { ws.close(); } catch (_) {} });
     ws.onmessage = e => { let q; try { q = JSON.parse(e.data); } catch (_) { return; }
       if (q.k === 'ok') c.opened(); else if (q.k === 'd') c.emit('data', q.d); else if (q.k === 'x') c.gone();
       else if (q.k === 'err') { if (q.t === 'full') { c.emit('data', { t: 'full' }); c.gone(); } else this.emit('error', { type: q.t }); } };
@@ -2291,7 +2295,7 @@ function netHost() {
     net.peer.on('error', e => { if (!net) return; const t = e.type || e;
       if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed' || t === 'disconnected') { peerRetry(); return; } // the phone slept or the app was left: try again
       net.status = 'error'; net.msg = t === 'unavailable-id' ? '방 코드를 다시 쓸 수 없어요 · 뒤로 가서 방을 새로 만들어 주세요' : '연결 오류: ' + t; });
-    net.peer.on('connection', c => {
+    const knock = c => {
       if (!net) return;
       const seats = () => (net.plan ? KINDS[net.plan].cap : 4) - 1, inRoom = () => net.guests.filter(q => q.conn.open).length; // only friends whose connection opened hold a seat
       // a knock while the room is full or playing may be a friend coming back, even before their old line is known dead: it waits for its join,
@@ -2302,9 +2306,17 @@ function netHost() {
       c.on('data', d => onHostData(d, g));
       c.on('close', () => guestLeft(g)); c.on('error', () => { if (!c.open) dropKnock(g); else guestLeft(g); });
       setTimeout(() => { if (net && !c.open && (net.guests.includes(g) || g.probe)) dropKnock(g); }, 15000); // a friend whose connection never opened (their network refused it) frees the place again
-    });
+    };
+    net.peer.on('connection', knock);
+    if (!RELAY && RELAY_BACKUP) altRoom(code, knock);
   });
 }
+function altRoom(code, knock) { // the same room's second door, on the room server; it keeps itself open while the room is
+  const A = net.alt = new RelayPeer('zodiac-tennis-' + code, RELAY_BACKUP), mine = net;
+  A.on('connection', knock); A.on('error', () => {});
+  A.on('disconnected', () => setTimeout(() => { if (net === mine && net.alt === A && !A.destroyed && !document.hidden) A.reconnect(); }, 3000));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && net && net.alt && net.alt.disconnected && !net.alt.destroyed) net.alt.reconnect(); });
 function peerRetry() { // reconnect to the signalling server, a few times, while the page is in view
   if (!net || !net.peer || net.peer.destroyed || net.away) return; // a guest finding its way back after a drop has its own tries (guestRetry)
   if (document.hidden) { net.status = net.status === 'error' ? 'error' : 'paused'; return; } // back when the page is shown again
@@ -2316,13 +2328,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ne
 function netJoin(code) {
   const id = Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(36)).join(''); // who this phone is, so the host can give back its seat after a drop
   net = { role: 'guest', status: 'opening', code, msg: '', peer: null, conn: null, snap: null, lastSent: '', tick: 0, lobbyN: 1, ready: null, seat: 1, id };
+  const mine = net; setTimeout(() => { if (net === mine && net.status === 'opening') guestAlt(); }, DIRECT_S * 1000); // the direct side's server never answered
   loadPeer(() => {
     if (!net) return;
     net.peer = new Peer();
     net.peer.on('disconnected', () => { if (net && !net.away && !(net.conn && net.conn.open)) peerRetry(); }); // once joined, the game runs browser to browser
     net.peer.on('error', e => { if (!net) return; const t = e.type || e;
       if (net.away) return; // already finding the way back: the tries go on until the wait runs out
-      if ((t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed' || t === 'disconnected') && !(net.conn && net.conn.open)) { peerRetry(); return; }
+      if (net.alt) return; // gone to the room server: the direct side no longer matters
+      if ((t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed' || t === 'disconnected') && !(net.conn && net.conn.open)) { if (net.status === 'opening' || net.status === 'connecting') guestAlt(); else peerRetry(); return; }
       if (t === 'peer-unavailable' && net.role === 'guest') { toast('방을 찾을 수 없어요 · 코드를 확인해 주세요'); netClose(); scene = 'online'; return; } // a wrong or closed code: say so and go back
       net.status = 'error'; net.msg = t === 'peer-unavailable' ? '방을 찾을 수 없어요 · 방장이 방을 닫았거나 코드가 틀렸어요' : '연결 오류: ' + t; });
     net.peer.on('open', () => {
@@ -2330,18 +2344,29 @@ function netJoin(code) {
       if (net.away) { guestDial(); return; } // back on the signalling server after a drop
       net.status = 'connecting'; net.retry = 0;
       const c = guestDial();
-      setTimeout(() => { if (net && net.conn === c && !c.open && net.status === 'connecting') { net.status = 'error'; net.msg = '방장과 연결하지 못했어요 · 와이파이나 데이터를 바꿔 다시 시도해 주세요'; try { c.close(); } catch (e) {} } }, 15000); // some networks never let the two phones meet: say so rather than wait forever
+      setTimeout(() => { if (net && net.conn === c && !c.open && net.status === 'connecting' && !net.alt) { net.status = 'error'; net.msg = '방장과 연결하지 못했어요 · 와이파이나 데이터를 바꿔 다시 시도해 주세요'; try { c.close(); } catch (e) {} } }, 15000); // some networks never let the two phones meet: say so rather than wait forever
     });
   });
 }
+function guestAlt() { // the direct link did not open: go through the room server from now on (later tries too)
+  if (!net || net.role !== 'guest' || net.alt || !RELAY_BACKUP || RELAY || net.conn && net.conn.open) return;
+  const A = net.alt = new RelayPeer(null, RELAY_BACKUP);
+  A.on('error', e => { if (!net || net.alt !== A || net.away || net.conn && net.conn.open) return; const t = e.type || e;
+    if (t === 'peer-unavailable') { toast('방을 찾을 수 없어요 · 코드를 확인해 주세요'); netClose(); scene = 'online'; return; }
+    net.status = 'error'; net.msg = '방장과 연결하지 못했어요 · 와이파이나 데이터를 바꿔 다시 시도해 주세요'; });
+  const c = guestDial();
+  setTimeout(() => { if (net && net.conn === c && !c.open && net.status === 'connecting') { net.status = 'error'; net.msg = '방장과 연결하지 못했어요 · 와이파이나 데이터를 바꿔 다시 시도해 주세요'; try { c.close(); } catch (e) {} } }, 12000);
+}
 function guestDial() { // one connection to the host; a later one replaces it, and the old one's events are ignored
   if (net.conn && !net.conn.open) try { net.conn.close(); } catch (e) {} // a try still under way gives place to the new one
-  const c = net.conn = net.peer.connect('zodiac-tennis-' + net.code.toUpperCase(), { serialization: 'json' });
+  const P = net.alt || net.peer;
+  const c = net.conn = P.connect('zodiac-tennis-' + net.code.toUpperCase(), { serialization: 'json' });
   c.on('open', () => { if (!net || net.conn !== c) { try { c.close(); } catch (e) {} return; } net.heard = clock.now(); net.inOnce = true;
     if (net.away) { const A = net.away; net.away = null; clearTimeout(net.awayT); net.msg = ''; if (net.status === 'reconnecting') net.status = A.st; notify('다시 연결됐어요'); } else net.status = 'joined';
     c.send({ t: 'join', nick: myNick(), a: setup.animal, id: net.id }); });
   c.on('data', d => { if (net && net.conn === c) { net.heard = clock.now(); onGuestData(d); } });
   c.on('close', () => { if (net && net.conn === c) guestAway(); });
+  if (P === net.peer && !net.away) setTimeout(() => { if (net && net.conn === c && !c.open) guestAlt(); }, DIRECT_S * 1000);
   return c;
 }
 function guestAway() { // the line to the host broke: keep the screen and try again for a while; only then give up
@@ -2355,7 +2380,7 @@ function guestRetry() {
   if (!net || !net.away || net.conn && net.conn.open) return;
   clearTimeout(net.awayT);
   if (clock.now() - net.away.at > AWAY_S) { net.away = null; net.msg = ''; netLost(); return; }
-  if (!document.hidden) { if (net.peer.disconnected && !net.peer.destroyed) { try { net.peer.reconnect(); } catch (e) {} } else if (!net.peer.destroyed) guestDial(); } // hidden: tried again when the page shows
+  const P = net.alt || net.peer; if (!document.hidden) { if (P.disconnected && !P.destroyed) { try { P.reconnect(); } catch (e) {} } else if (!P.destroyed) guestDial(); } // hidden: tried again when the page shows
   net.awayT = setTimeout(guestRetry, 4000);
 }
 // Both sides hear from each other every second (the guest asks, the host answers); a line that goes quiet is treated as broken,
@@ -2384,6 +2409,7 @@ function formatBack() { // from the format page: home, or online back to the lob
 }
 function hostKind(k) { // the host chooses how to play: everyone gets a seat, then the format, the computer's level when there is one, the court
   if (!net || !kindOk(k)) return;
+  for (const g of net.guests.filter(q => !q.conn.open)) dropKnock(g); // a knock whose line never opened holds no seat in the match
   net.kind = k; net.locked = true; net.picks = {}; net.rin = {};
   if (k === 'versus') ensureSlots(); net.guests.forEach((g, i) => { g.seat = k === 'versus' ? g.slot : KINDS[k].seats[i]; }); // 2:2 대전: the places chosen in the room
   setup.kind = k; setup.practice = false; state.fm = FORMAT_IDS.indexOf(setup.format); scene = 'format'; tone(880, 0.12, 'triangle', 0.25);
@@ -2712,8 +2738,9 @@ function unlist(code) { if (signedIn() && code) acct.sb.from('rooms').delete().e
 const myNick = () => (acct.prof && acct.prof.nickname) || '손님';
 const realNick = () => (acct.prof && acct.prof.nickname) || null; // for the scoreboard: no nickname, the animal's name instead
 function ensureSlots() { // every friend has a place: the first free of B, A, B (as they came in)
-  const used = new Set(); for (const g of net.guests) { if (g.slot == null || used.has(g.slot)) g.slot = null; else used.add(g.slot); }
-  for (const g of net.guests) if (g.slot == null) { g.slot = [1, 2, 3].find(k => !used.has(k)); used.add(g.slot); }
+  const used = new Set(); for (const g of net.guests) if (!g.conn.open) g.slot = null; // places go to friends who are in
+  for (const g of net.guests) { if (!g.conn.open) continue; if (g.slot == null || used.has(g.slot)) g.slot = null; else used.add(g.slot); }
+  for (const g of net.guests) if (g.slot == null && g.conn.open) { g.slot = [1, 2, 3].find(k => !used.has(k)); used.add(g.slot); }
 }
 function roomNames() { ensureSlots(); return [{ n: myNick(), a: setup.animal, host: true, s: 0 }].concat(net.guests.filter(g => g.conn.open).map(g => ({ n: g.nick || '손님', a: g.a | 0, wait: g.stay === false, s: g.slot, id: g.conn && g.conn.peer, q: g.q | 0 }))); }
 const sayRoom = () => sendAll({ t: 'lobby', n: net.guests.length, names: roomNames(), plan: net.plan, fmt: net.fmt });
@@ -2734,7 +2761,8 @@ function drawTeams(x0, y, inner, L, meId, host) { // 2:2 대전: A team over B t
       else { text('컴퓨터', x + cw / 2, yy + chh / 2 - 12, 22, '#7a6872', 'center', null, F_T); text('빈자리를 채워요', x + cw / 2, yy + chh / 2 + 18, 17, '#9a8b93', 'center', null, F_B); } }); });
   return 2 * chh + gap;
 }
-const allIn = () => net.guests.length && net.guests.every(g => g.stay !== false);
+const inN = () => net && net.guests ? net.guests.filter(g => g.conn.open).length : 0; // friends whose line opened
+const allIn = () => net.guests.some(g => g.conn.open) && net.guests.every(g => !g.conn.open || g.stay !== false);
 function guestStay() { if (!net) return; net.ask = false; net.status = 'joined'; netSendMsg({ t: 'stay' }); scene = 'lobby'; }
 function leaveOnline() { netClose(); quick = null; scene = 'online'; lobbyNet.at = 0; } // out of a room: back to the list, not home
 const SEAT_H = 124; // a player's card in a room: two across, as tall as this
@@ -2799,8 +2827,8 @@ async function quickFind() { // the oldest open quick room that fits, that I hav
 async function quickStep(dt) {
   const Q = quick; if (!Q || Q.phase === 'pick') return; Q.t += dt; Q.poll += dt;
   if (Q.phase === 'join') { if (net && net.status === 'error') { Q.bad.add(Q.code); netClose(); Q.phase = 'search'; Q.poll = 99; } return; } // that room had gone: look again
-  if (Q.phase === 'host' && net && net.guests.length) { // friends are in: start when the room is full, or soon after the first arrives
-    if (Q.kind === 'single' || net.guests.length >= 3 || (Q.fillAt && clock.now() > Q.fillAt)) quickBegin();
+  if (Q.phase === 'host' && net && inN()) { // friends are in: start when the room is full, or soon after the first arrives
+    if (Q.kind === 'single' || inN() >= 3 || (Q.fillAt && clock.now() > Q.fillAt)) quickBegin();
     return;
   }
   if (Q.poll < 3 || Q.busy) return; Q.poll = 0; Q.busy = true;
@@ -2808,7 +2836,7 @@ async function quickStep(dt) {
   if (Q.phase === 'search') {
     if (r) { Q.phase = 'join'; Q.code = r.code; netJoin(r.code); }
     else { Q.phase = 'host'; netHost(); net.quick = Q; } // nobody waiting: wait for them
-  } else if (Q.phase === 'host' && r && Q.born && r.created_at < Q.born && net && !net.guests.length) { // someone else was waiting first: go to them
+  } else if (Q.phase === 'host' && r && Q.born && r.created_at < Q.born && net && !inN()) { // someone else was waiting first: go to them
     const mine = net.code; netClose(); unlist(mine); Q.phase = 'join'; Q.code = r.code; netJoin(r.code);
   }
 }
@@ -4921,7 +4949,7 @@ const scenes = {
         drawAnimal(setup.animal, W / 2 - 110, cy + 70, 1.3, { front: true, t, anim: 'run', accent: CORAL });
         ctx.lineWidth = 2.6; ctx.strokeStyle = OUT; E(W / 2 + 60, cy - hop, 16, 16, BALL); // a ball bouncing while we wait
         ctx.fillStyle = 'rgba(70,90,140,0.2)'; ctx.beginPath(); ctx.ellipse(W / 2 + 60, cy + 40, 22 - hop / 4, 6, 0, 0, 7); ctx.fill();
-        const mm = Math.floor(t / 60), ss = String(Math.floor(t % 60)).padStart(2, '0'), joined = net && net.role === 'host' ? net.guests.length : 0;
+        const mm = Math.floor(t / 60), ss = String(Math.floor(t % 60)).padStart(2, '0'), joined = net && net.role === 'host' ? inN() : 0;
         text(Q.phase === 'join' ? '상대 방에 들어가는 중…' : joined ? `${joined + 1}명 모였어요 · 곧 시작해요` : `${QK[Q.kind].ko} · ${FORMATS[Q.format].ko} 상대를 기다리는 중`, W / 2, cy + 130, 25, INK, 'center', null, F_T);
         text(`${mm}:${ss}`, W / 2, cy + 172, 34, CORAL, 'center', null, F_N);
         if (t > 30 && !joined) { // nobody yet: offer the computer instead
@@ -4995,7 +5023,7 @@ const scenes = {
         if (!(st === 'joined' && net.names)) { ctx.lineWidth = 2.6; ctx.strokeStyle = OUT; if (net.waitA == null) net.waitA = Math.floor(Math.random() * 12); drawAnimal(net.waitA, W / 2, py + 440, 1.5, { front: true, t: state.t, anim: 'run', accent: CORAL }); } // someone from the twelve, by chance, runs while it connects
       }
       sideBtn(net && net.role === 'host' ? '방 닫기' : '뒤로', () => { netClose(); scene = 'online'; }); // back to make or join, e.g. when both made a room at once
-      if (net && net.role === 'host' && net.status !== 'opening' && net.status !== 'error') mainBtn(!net.guests.length ? '친구를 기다리는 중…' : allIn() ? '경기 시작' : '친구가 고르는 중…', () => { if (allIn()) startRoom(); });
+      if (net && net.role === 'host' && net.status !== 'opening' && net.status !== 'error') mainBtn(!net.guests.some(g => g.conn.open) ? '친구를 기다리는 중…' : allIn() ? '경기 시작' : '친구가 고르는 중…', () => { if (allIn()) startRoom(); });
       menuEnd(KB('Esc 를 눌러도 돌아가요'));
       if (net && net.warn) drawWeakAsk();
     },
