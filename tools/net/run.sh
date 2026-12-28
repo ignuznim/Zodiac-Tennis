@@ -4,6 +4,7 @@
 # drop.js clean  : the guest's line closes   -> it reconnects at once to the same seat
 # drop.js silent : the line goes quiet        -> noticed after 6 s, same seat again
 # fallback.js    : the phone-to-phone link never opens (phone networks) -> the friend comes in through the room server, the dead knock takes no seat
+# slow.js        : the direct link opens but is slow (wifi + 5G) -> in the room the friend moves to the room server, the match runs there
 # race.js        : the new line arrives before the old one is known dead -> it takes the old one's place, room and match
 # gone.js        : the host disappears        -> the guest says so after 40 s
 # hold.js       : link quality in the room, the ask before a start with a weak line, the match waiting for a quiet friend (3 2 1), and the computer taking over after 20 s
@@ -22,6 +23,7 @@ cd "$ROOT"
 echo "== clean drop"; node tools/net/drop.js clean | tail -2
 echo "== silent drop"; node tools/net/drop.js silent | tail -2
 echo "== direct link refused"; python3 tools/net/fallback.py "$W/www/fallback.html" && node tools/net/fallback.js
+echo "== direct link slow"; python3 tools/net/fallback.py "$W/www/slow.html" slow && node tools/net/slow.js
 echo "== new line before the old one dies"; node tools/net/race.js
 echo "== host gone"; node tools/net/gone.js
 echo "== waiting for a friend"; node tools/net/hold.js

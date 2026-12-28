@@ -2240,6 +2240,9 @@ const RELAY = ''; // e.g. 'wss://zodiac-tennis-rooms.<name>.workers.dev'; empty:
 // When RELAY_BACKUP is set, the host's room is also open on that room server, and a guest whose direct link has not opened in DIRECT_S goes there.
 // The owner chose (2026-12-26): the Cloudflare worker until the Oracle server runs, then the Oracle address here.
 const RELAY_BACKUP = 'wss://zodiac-tennis-rooms.ignuznim.workers.dev', DIRECT_S = 5;
+// Direct links get only STUN: PeerJS's own TURN servers are in Europe and America, so a link that could not be direct went round the world
+// (wifi + 5G was unstable). Without them such a link fails and the room server (near) takes it.
+const PEER_OPT = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] } };
 class RelayPeer { // the calls the game makes on a PeerJS Peer, carried over the room server's WebSockets
   constructor(id, url) { this.url = url || RELAY; this.id = id || 'g' + Math.random().toString(36).slice(2, 10); this.h = {}; this.conns = {}; this.ws = null; this.destroyed = false; this.disconnected = false;
     const code = id && id.startsWith('zodiac-tennis-') ? id.slice(14) : null;
@@ -2287,7 +2290,7 @@ function netHost() {
   net = { role: 'host', status: 'opening', code, link: location.href.split('?')[0].split('#')[0] + '?room=' + code, msg: '', peer: null, guests: [], kind: null, picks: {}, rin: {}, locked: false };
   loadPeer(() => {
     if (!net) return;
-    net.peer = new Peer('zodiac-tennis-' + code);
+    net.peer = RELAY ? new Peer('zodiac-tennis-' + code) : new Peer('zodiac-tennis-' + code, PEER_OPT);
     net.peer.on('open', () => { if (net) { net.status = net.status === 'playing' ? 'playing' : 'waiting'; net.retry = 0; } });
     net.peer.on('disconnected', () => peerRetry());
     net.peer.on('error', e => { if (!net) return; const t = e.type || e;
@@ -2329,7 +2332,7 @@ function netJoin(code) {
   const mine = net; setTimeout(() => { if (net === mine && net.status === 'opening') guestAlt(); }, DIRECT_S * 1000); // the direct side's server never answered
   loadPeer(() => {
     if (!net) return;
-    net.peer = new Peer();
+    net.peer = RELAY ? new Peer() : new Peer(PEER_OPT);
     net.peer.on('disconnected', () => { if (net && !net.away && !(net.conn && net.conn.open)) peerRetry(); }); // once joined, the game runs browser to browser
     net.peer.on('error', e => { if (!net) return; const t = e.type || e;
       if (net.away) return; // already finding the way back: the tries go on until the wait runs out
@@ -2345,6 +2348,21 @@ function netJoin(code) {
       setTimeout(() => { if (net && net.conn === c && !c.open && net.status === 'connecting' && !net.alt) { net.status = 'error'; net.msg = '방장과 연결하지 못했어요 · 와이파이나 데이터를 바꿔 다시 시도해 주세요'; try { c.close(); } catch (e) {} } }, 15000); // some networks never let the two phones meet: say so rather than wait forever
     });
   });
+}
+// A direct link that opened but runs slow or drops pings (wifi on one side, 5G on the other) is moved to the room server before the match:
+// the host swaps the new line in for the old one by the guest's id (hostRejoin), seat and all. If the room server does not answer, the direct link stays.
+function guestMove() {
+  if (!net || net.role !== 'guest' || net.alt || net.away || net.moving || !RELAY_BACKUP || RELAY || !(net.conn && net.conn.open) || net.status !== 'joined' || scene !== 'lobby') return;
+  const D = (net.drt || []).slice(-6), Q = (net.pq || []).filter(a => performance.now() - a > 1500).length; if (D.length < 4 && Q < 2) return;
+  const med = D.slice().sort((a, b) => a - b)[D.length >> 1] || 0; if (med < 220 && Q < 2) return;
+  const old = net.conn, A = new RelayPeer(null, RELAY_BACKUP); A.on('error', () => {}); net.moving = true; // the old line keeps working until the new one opens
+  const c = A.connect('zodiac-tennis-' + net.code.toUpperCase());
+  const give = setTimeout(() => { if (net) net.moving = false; try { c.close(); A.destroy(); } catch (e) {} }, 8000); // the room server did not answer: stay direct
+  c.on('open', () => { clearTimeout(give); if (!net || net.conn !== old || !old.open) { try { c.close(); A.destroy(); } catch (e) {} return; }
+    net.alt = A; net.moving = false; net.conn = c; net.rtt = null; net.pq = []; net.heard = clock.now();
+    c.send({ t: 'join', nick: myNick(), a: setup.animal, id: net.id }); setTimeout(() => { try { old.close(); } catch (e) {} }, 1500); });
+  c.on('data', d => { if (net && net.conn === c) { net.heard = clock.now(); onGuestData(d); } });
+  c.on('close', () => { if (net && net.conn === c) guestAway(); });
 }
 function guestAlt() { // the direct link did not open: go through the room server from now on (later tries too)
   if (!net || net.role !== 'guest' || net.alt || !RELAY_BACKUP || RELAY || net.conn && net.conn.open) return;
@@ -2387,7 +2405,7 @@ function netWatch() {
   if (!net || document.hidden || !net.peer) return; const now = clock.now(); if (now - shownAt < 6) return;
   if (net.role === 'guest') {
     if (net.conn && net.conn.open) { const at = performance.now(), Q = net.pq = (net.pq || []).filter(a => at - a < 6000), loss = Q.filter(a => at - a > 1500).length; Q.push(at);
-      net.conn.send({ t: 'png', at, rtt: net.rtt == null ? null : Math.round(net.rtt), loss }); if (!net.away && net.heard && now - net.heard > 6) guestAway(); }
+      net.conn.send({ t: 'png', at, rtt: net.rtt == null ? null : Math.round(net.rtt), loss }); if (!net.away && net.heard && now - net.heard > 6) guestAway(); guestMove(); }
   } else {
     for (const g of net.guests) if (g.pings) gradeLink(g);
     for (const g of net.guests.slice()) if (g.conn.open && g.pings && now - g.heard > 8) guestLeft(g); // only phones that ask (an older page that never asks is left alone)
@@ -2466,7 +2484,7 @@ function onGuestData(d) {
   else if (d.t === 'ready') net.ready = { n: d.n | 0, need: d.need | 0 };
   else if (d.t === 'start') { net.snap = null; net.buf = []; net.rt = null; net.offs = null; net.base = null; net.myPick = null; net.ready = null; view = net.seat; seenFx = 0; hints = { hits: 0, power: 0, shots: 0 }; net.starting = true; } // the match shows once the host's first picture arrives
   else if (d.t === 'again') { net.myPick = null; net.ready = null; net.ask = true; tone(880, 0.1, 'triangle', 0.2); }
-  else if (d.t === 'pnr') { if (net.pq) net.pq = net.pq.filter(a => a !== d.at); const r = performance.now() - d.at; net.rtt = net.rtt == null ? r : net.rtt * 0.7 + r * 0.3; }
+  else if (d.t === 'pnr') { if (net.pq) net.pq = net.pq.filter(a => a !== d.at); const r = performance.now() - d.at; net.rtt = net.rtt == null ? r : net.rtt * 0.7 + r * 0.3; if (!net.alt) (net.drt = net.drt || []).push(r); }
   else if (d.t === 's') { // every picture is kept a moment, with where things stood in it, so the screen can play them back evenly
     const M = d.m, B = net.buf || (net.buf = []); if (!M || !M.P || !M.P[view]) return; // a late picture of the last match, with fewer players than this one
     if (B.length && M.t < B[B.length - 1].t - 1) { B.length = 0; net.offs = null; net.base = null; net.rt = null; } // time went back a long way: a new match started
